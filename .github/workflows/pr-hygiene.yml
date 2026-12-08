@@ -23,7 +23,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          re='^(feat|fix|docs|test|refactor|chore|ci|perf)\((api|worker|infra|ci|ops|docs|team)\)!?: .{3,}'
+          re='(feat|fix|docs|test|refactor|chore|ci|perf)\((api|worker|infra|ci|ops|docs|team)\)!?: .{3,}'
           bad=$(git log --no-merges --format='%h %s' "$BASE..$HEAD" | grep -Ev "^[0-9a-f]+ $re" || true)
           if [ -n "$bad" ]; then
             echo "::error::Commits non conformes (attendu : type(scope): message) :"
