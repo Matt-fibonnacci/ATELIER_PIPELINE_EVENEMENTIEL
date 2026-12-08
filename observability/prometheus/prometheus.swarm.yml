@@ -8,17 +8,17 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
-  - job_name: task.api
+  - job_name: api
     metrics_path: /metrics
     dns_sd_configs:
-      - names: ["api"]
+      - names: ["tasks.api"]
         type: A
         port: 8000
         refresh_interval: 5s
 
-  - job_name: task.worker
+  - job_name: worker
     dns_sd_configs:
-      - names: ["worker"]
+      - names: ["tasks.worker"]
         type: A
         port: 9100
         refresh_interval: 5s
