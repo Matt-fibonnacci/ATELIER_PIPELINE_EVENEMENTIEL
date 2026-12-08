@@ -4,7 +4,7 @@
 > membre**. Réponses courtes et précises : 3 à 6 lignes, avec une commande ou un extrait de
 > code quand c'est utile. Le post-mortem est rédigé ensemble.
 
-**Équipe** : … · **Dépôt** : … · **Release** : `v1.0.0`
+**Équipe** : Équipe Fibonacci · **Dépôt** : https://github.com/Matt-fibonnacci/ATELIER_PIPELINE_EVENEMENTIEL · **Release** : `v1.0.0`
 
 ---
 
@@ -58,23 +58,23 @@
 > charge pendant `load.sh`, et `sum(increase(jobs_processed_total[10m]))` est égal au nombre
 > de dépôts (pas de double comptage).
 
-## 3. Rôle Plateforme — @…
+## 3. Rôle Plateforme — @Matt-fibonnacci
 
 **Q1.** Pourquoi le worker n'est-il **pas** sur le réseau `front` ? Quel risque concret cela évite-t-il ?
 
-> …
+> Le réseau `front` est celui par lequel on entre dans la stack : seule l'API y est attachée (`networks: [front, back]` dans `compose.yml`), le worker, Floci et l'init sont sur `back` uniquement. Si l'API est compromise, l'attaquant ne peut pas joindre directement le worker (et son port de métriques `:9100`) ni Floci depuis un conteneur exposé : il doit passer par l'API. Le worker n'a de toute façon aucun trafic entrant à recevoir, il *tire* ses messages depuis SQS (moindre exposition).
 
 **Q2.** Named volume ou bind mount : lequel avez-vous utilisé pour quoi, et pourquoi ?
 
-> …
+> **Named volumes** pour les données qui doivent survivre à un `docker compose down` : `floci-data` (S3/SQS/DynamoDB persistés via `FLOCI_STORAGE_MODE: persistent`), `prometheus-data` et `grafana-data`. Docker gère leur emplacement et les droits. **Bind mounts en lecture seule (`:ro`)** pour la configuration qui vit dans le dépôt et qu'on modifie à la main : `infra/init/` (script d'init), `prometheus.yml`, provisioning et dashboards Grafana. En Swarm, les bind mounts sont remplacés par des `configs` (pas de dépendance au chemin d'un nœud).
 
 **Q3.** Pourquoi `docker stack deploy` a-t-il besoin d'une registry, alors que `docker compose` non ?
 
-> …
+> `docker compose up --build` construit les images sur la machine locale ; `docker stack deploy` **ignore `build:`** et demande à chaque nœud de tirer l'image depuis une registry (ici `localhost:5000`, variable `REGISTRY`, tag `TAG`). Un Swarm peut avoir plusieurs nœuds et replanifier une tâche sur n'importe lequel : tous doivent pouvoir récupérer exactement la même image, ce qui suppose un point de distribution commun.
 
 **Q4.** Les Docker secrets n'existent qu'en mode Swarm. Où se trouve le secret dans le conteneur, et en quoi est-ce mieux qu'une variable d'environnement ?
 
-> …
+> Dans le conteneur, chaque secret est un fichier en mémoire (tmpfs) : `/run/secrets/aws_access_key_id` et `/run/secrets/aws_secret_access_key`, lus par `read_secret()`. C'est mieux qu'une variable d'environnement : elle n'apparaît pas dans `docker inspect`, ni dans `/proc/<pid>/environ`, ni héritée par les processus enfants ou les logs de crash ; le secret est chiffré dans le Raft du Swarm, transmis seulement aux nœuds qui font tourner un service autorisé (`secrets:` dans `stack.yml`), et n'est jamais écrit sur disque.
 
 ## 4. Rôle CI & Ops — @ZOMephisto
 
@@ -102,7 +102,7 @@
 
 **E2.** Quelle modification du contrat (`docs/CONTRAT.md`) avez-vous dû négocier entre rôles ? Lien vers l'issue ou la PR.
 
-> …
+> Le contrat v1 (séquence 0) différait du code livré : on l'a aligné en **v1.1** via l'issue #41 et la PR #42. Points négociés : les métriques du worker sont exposées sur le port `9100` (et non `8001`, ce qui conditionne le scrape Prometheus et le `HEALTHCHECK`) ; la clé S3 est `<job_id>/<filename>` ; seuls `job_id`, `bucket`, `key` sont obligatoires dans le message SQS ; l'item DynamoDB n'a ni `PROCESSING` ni `attempts` et le worker remplace l'item `PENDING` ; `/healthz` vérifie le bucket et renvoie `503` sinon.
 
 **E3.** Quelle review vous a fait trouver un vrai problème ? Lien vers le commentaire.
 
@@ -110,7 +110,7 @@
 
 **E4.** Si vous deviez passer de 1 à 3 nœuds Swarm, que faudrait-il changer (registry, volumes, Floci…) ?
 
-> …
+> **Registry** : `localhost:5000` n'est valable que sur le nœud qui l'héberge ; il faut une registry joignable par tous les nœuds (GHCR, déjà alimentée par le job `push`, ou une registry avec un nom DNS). **Volumes** : les named volumes (`floci-data`, `prometheus-data`, `grafana-data`) sont locaux à un nœud ; une tâche replanifiée ailleurs repartirait à vide, donc contrainte de placement (`node.labels`) ou stockage partagé. **Floci** est un état à instance unique : le fixer sur un nœud, ou passer à de vrais services AWS en production. **Réseau** : ouvrir 2377/tcp, 7946/tcp+udp et 4789/udp entre les nœuds (overlay). **Quorum** : 3 managers tolèrent la perte d'un nœud ; Portainer reste contraint à un manager. Secrets et configs sont répliqués par le Raft, rien à changer.
 
 ## 6. Post-mortem d'incident (séquence 4)
 
