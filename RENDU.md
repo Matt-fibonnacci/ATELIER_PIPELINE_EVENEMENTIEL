@@ -8,23 +8,23 @@
 
 ---
 
-## 1. Rôle API — @…
+## 1. Rôle API — @Tusvent
 
 **Q1.** Pourquoi `POST /upload` renvoie-t-il `202 Accepted` et pas `200 OK` ? Que doit faire le client ensuite ?
 
-> …
+> `202` signifie « demande acceptée, traitement pas encore fait » : l'API a seulement archivé le fichier et publié le job, l'analyse est faite plus tard par le worker. Répondre `200` laisserait croire que le résultat est prêt. Le client garde le `job_id` et interroge `GET /status/<job_id>` jusqu'à obtenir `DONE` ou `FAILED`.
 
 **Q2.** Dans quel ordre l'API écrit-elle dans S3, DynamoDB et SQS ? Que se passerait-il si on envoyait le message SQS **avant** d'écrire `PENDING` ?
 
-> …
+> S3 (`put_object`) → DynamoDB (`put_item` `PENDING`) → SQS (`send_message`). Le message est le déclencheur : tout ce dont le worker a besoin doit exister avant. Si SQS passait en premier, le worker pourrait écrire `DONE` puis l'API écraser l'item avec `PENDING` : le job resterait bloqué en `PENDING` pour toujours. Et si l'écriture DynamoDB échouait, un job fantôme serait traité sans trace côté API.
 
 **Q3.** Comment l'API obtient-elle ses identifiants AWS en compose, puis en Swarm ? Pourquoi garder un « repli » sur les variables d'environnement ?
 
-> …
+> `read_secret()` lit d'abord le fichier `/run/secrets/<nom>` (Docker secret, Swarm uniquement), sinon la variable d'environnement (`AWS_ACCESS_KEY_ID`… définies dans `compose.yml`). Le repli permet d'utiliser **la même image** en compose, en Swarm et dans les tests (moto), sans code spécifique à chaque environnement : les Docker secrets n'existent pas hors Swarm.
 
 **Q4.** Comparez `docker history` de votre image avant / après le multi-stage. Qu'est-ce qui a disparu de l'image finale, et pourquoi la taille ne baisse-t-elle pas autant qu'espéré ?
 
-> …
+> Avant : 1 282 Mo (base `python:3.12` complète + couche `pip install` de 79 Mo avec le cache). Après : 181 Mo (`docker history --human=false --format '{{.Size}}' <image>`). Ont disparu : le cache pip, pip lui-même, et toute la chaîne de compilation de l'image complète (gcc, en-têtes, outils Debian). Il reste la base slim (~135 Mo : Debian + Python) et le venv (48 Mo, dont 32 Mo pour `botocore`) : le multi-stage ne retire que ce qui sert au build, pas l'interpréteur ni les dépendances d'exécution.
 
 ## 2. Rôle Worker — @Wer0x
 
