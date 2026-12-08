@@ -7,7 +7,7 @@
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
 | @Tusvent | API | Lancar Alexandre |
-| @LOGIN_WORKER | Worker | <nom prénom> |
+| @Wer0x | Worker | XIMENES Jérémy |
 | @Matt-fibonnacci | Plateforme | Franceschetti Mattéo |
 | @LOGIN_OPS | CI & Ops | <nom prénom> |
 
