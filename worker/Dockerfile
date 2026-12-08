@@ -5,9 +5,11 @@
 # est copié dans l'image finale (pas de cache pip, pas d'outils de build).
 FROM python:3.12.16-slim-trixie AS builder
 WORKDIR /build
-RUN python -m venv /opt/venv
+# --without-pip : le venv livré n'embarque pas pip (13 Mo) ; on installe avec le pip du stage.
+# --no-compile  : pas de .pyc (inutiles, le FS final est en lecture seule) => image plus légère.
+RUN python -m venv --without-pip /opt/venv
 COPY requirements.txt .
-RUN /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+RUN pip --python /opt/venv/bin/python install --no-cache-dir --no-compile -r requirements.txt
 
 # ---- Stage 2 : image finale --------------------------------------------------------------
 FROM python:3.12.16-slim-trixie
