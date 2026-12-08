@@ -10,12 +10,12 @@ x-aws-env: &aws-env
   BUCKET_NAME: uploads
   QUEUE_NAME: jobs
   TABLE_NAME: results
-x-hardening: &hardening 
+x-hardening: &hardening
   user: "10001"
   cap_drop: [ALL]
   read_only: true
   tmpfs: [/tmp]
-  security_opt: 
+  security_opt:
     - no-new-privileges:true
 
 services:
