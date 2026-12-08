@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 from prometheus_client import Counter, Histogram, start_http_server
 
 BUCKET_NAME = os.environ.get("BUCKET_NAME", "uploads")
@@ -33,7 +34,14 @@ PROCESSING_SECONDS = Histogram("job_processing_seconds", "Durée de traitement d
 
 
 class PermanentError(Exception):
-    """Erreur définitive (fichier absent...) : inutile de réessayer le message."""
+    """Erreur définitive (fichier absent...) : inutile de réessayer le message.
+
+    Porte le job_id (si connu) pour que handle() puisse passer l'item DynamoDB en FAILED.
+    """
+
+    def __init__(self, message, job_id=None):
+        super().__init__(message)
+        self.job_id = job_id
 
 
 running = True
@@ -83,13 +91,59 @@ def compute_stats(data):
     }
 
 
+def now_iso():
+    """Horodatage UTC ISO 8601 (ex. 2026-12-08T10:15:30+00:00) pour `processed_at`."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def save_result(table, job_id, **fields):
+    """Fusionne `fields` dans l'item `job_id` (update_item) sans toucher aux autres attributs.
+
+    update_item et non put_item : put_item remplacerait l'item entier et effacerait ce que
+    l'API y a écrit au dépôt. Les noms passent par des placeholders (#a0, #a1...) car
+    `status` est un mot réservé de DynamoDB.
+    """
+    names = {f"#a{i}": k for i, k in enumerate(fields)}
+    values = {f":v{i}": v for i, v in enumerate(fields.values())}
+    expression = "SET " + ", ".join(f"#a{i} = :v{i}" for i in range(len(fields)))
+    table.update_item(
+        Key={"job_id": job_id},
+        UpdateExpression=expression,
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+    )
+
+
 def process(body, s3, table):
     """Traite un message SQS. Lève PermanentError si le job ne pourra jamais réussir."""
-    # TODO(worker): décoder le JSON du message (contrat), lire l'objet S3 (bucket, key),
-    #   calculer compute_stats et écrire l'item complet status=DONE (+ filename, processed_at).
-    #   Fichier absent (NoSuchKey) => lever PermanentError. JSON invalide => laisser l'exception
-    #   remonter : le message sera retenté puis partira en DLQ (maxReceiveCount=3).
-    raise NotImplementedError("TODO(worker): process()")
+    # json.loads lève ValueError sur un corps illisible : volontairement NON rattrapée ici.
+    # Sans job_id on ne peut rien écrire dans DynamoDB ; le message sera retenté puis ira en DLQ.
+    msg = json.loads(body)
+    if not isinstance(msg, dict) or not msg.get("job_id") or not msg.get("key"):
+        raise ValueError("message sans job_id ou key")
+    job_id, key = msg["job_id"], msg["key"]
+    bucket = msg.get("bucket", BUCKET_NAME)
+
+    try:
+        data = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    except ClientError as exc:
+        # Seul « l'objet n'existe pas » est définitif. Un timeout ou un 5xx est passager : on
+        # laisse remonter pour réessayer (le fichier arrivera peut-être).
+        if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            raise PermanentError(f"fichier introuvable : s3://{bucket}/{key}", job_id) from exc
+        raise
+
+    stats = compute_stats(data)
+    save_result(
+        table,
+        job_id,
+        status="DONE",
+        filename=msg.get("filename") or key.rsplit("/", 1)[-1],
+        processed_at=now_iso(),
+        **stats,
+    )
+    log.info("job %s DONE : %s", job_id, stats)
+    return job_id
 
 
 def handle(message, sqs, queue_url, s3, table):
