@@ -43,6 +43,8 @@ services:
       floci:
         condition: service_healthy
     restart: "no"
+    networks:
+      - back
 
   api:
     build:
@@ -77,6 +79,7 @@ services:
     image: prom/prometheus:v3.16.0
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
     ports:
       - "9090:9090"
 
@@ -90,6 +93,7 @@ services:
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
     ports:
       - "3000:3000"
     depends_on: [prometheus]
