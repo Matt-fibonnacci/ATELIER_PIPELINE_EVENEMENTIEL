@@ -26,23 +26,37 @@
 
 > …
 
-## 2. Rôle Worker — @…
+## 2. Rôle Worker — @Wer0x
 
 **Q1.** Que se passe-t-il si le worker plante **entre** `receive_message` et `delete_message` ? Le fichier est-il perdu ? Peut-il être traité deux fois ?
 
-> …
+> Rien n'est perdu : `receive_message` ne supprime pas le message, il le rend seulement invisible
+> pendant le *visibility timeout*. Sans `delete_message`, il réapparaît et un autre worker le
+> reprend ; le fichier, lui, est toujours dans S3. Oui, il peut être traité deux fois (SQS
+> garantit « au moins une fois ») : c'est sans danger car le traitement est **idempotent**
+> (`put_item` du même `job_id` avec le même SHA-256 écrase le même résultat).
 
 **Q2.** Quelle différence faites-vous entre une erreur « définitive » (→ `FAILED`) et une erreur « passagère » (→ retry puis DLQ) ? Donnez un exemple de chaque.
 
-> …
+> Définitive : réessayer ne changera rien, par ex. `NoSuchKey` (fichier absent de S3) → item
+> `FAILED` avec `error`, message supprimé. Passagère ou inconnue : Floci qui redémarre
+> (timeout de connexion), ou un message JSON illisible → `change_message_visibility(0)`, le
+> message est re-livré ; après `maxReceiveCount=3`, la redrive policy le place en DLQ pour examen.
 
 **Q3.** Pourquoi un long polling (`WaitTimeSeconds=10`) plutôt qu'une boucle `receive_message` + `sleep(1)` ?
 
-> …
+> Le long polling garde la requête ouverte jusqu'à 10 s et répond **dès** qu'un message
+> arrive : pas de latence ajoutée (jusqu'à 1 s avec `sleep(1)`) et ~10 fois moins d'appels à
+> vide quand la queue est calme (sur AWS, chaque appel est facturé). Il interroge aussi tous
+> les serveurs SQS, donc moins de réponses vides « à tort ».
 
 **Q4.** Avec 2 replicas du worker en Swarm, comment SQS évite-t-il qu'un même message soit traité par les deux en même temps ? Montrez-le avec une requête PromQL.
 
-> …
+> Quand un replica reçoit un message, SQS le rend **invisible** aux autres consommateurs
+> pendant le visibility timeout : les deux replicas reçoivent des messages différents.
+> `sum by (instance) (rate(jobs_processed_total[1m]))` montre deux courbes qui se partagent la
+> charge pendant `load.sh`, et `sum(increase(jobs_processed_total[10m]))` est égal au nombre
+> de dépôts (pas de double comptage).
 
 ## 3. Rôle Plateforme — @…
 
