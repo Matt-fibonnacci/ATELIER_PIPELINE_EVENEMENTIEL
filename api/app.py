@@ -58,8 +58,14 @@ def aws(service, kind="client"):
 
 
 def to_json(item):
-    """DynamoDB renvoie les nombres en Decimal : on les convertit en int."""
-    return {k: int(v) if isinstance(v, Decimal) else v for k, v in item.items()}
+    """DynamoDB renvoie les nombres en Decimal (y compris dans `result`) : on les convertit."""
+    if isinstance(item, dict):
+        return {k: to_json(v) for k, v in item.items()}
+    if isinstance(item, list):
+        return [to_json(v) for v in item]
+    if isinstance(item, Decimal):
+        return int(item) if item == item.to_integral_value() else float(item)
+    return item
 
 
 @app.after_request
@@ -72,9 +78,12 @@ def count_request(response):
 
 @app.get("/healthz")
 def healthz():
-    # TODO(api): vérifier que Floci est joignable (ex. head_bucket sur le bucket) ;
-    #   200 {"status": "ok", "version": APP_VERSION} sinon 503 {"status": "error"}.
-    return jsonify(status="à implémenter", version=APP_VERSION), 501
+    try:
+        aws("s3").head_bucket(Bucket=BUCKET_NAME)
+    except (BotoCoreError, ClientError) as exc:
+        app.logger.warning("healthz : Floci injoignable : %s", exc)
+        return jsonify(status="error", version=APP_VERSION), 503
+    return jsonify(status="ok", version=APP_VERSION), 200
 
 
 @app.post("/upload")
@@ -132,9 +141,14 @@ def too_large(_):
 
 @app.get("/status/<job_id>")
 def status(job_id):
-    # TODO(api): lire l'item `job_id` dans DynamoDB (get_item) ;
-    #   404 {"error": ...} s'il n'existe pas, sinon 200 avec l'item (passé dans to_json).
-    return jsonify(error="à implémenter"), 501
+    try:
+        item = aws("dynamodb", "resource").Table(TABLE_NAME).get_item(Key={"job_id": job_id}).get("Item")
+    except (BotoCoreError, ClientError) as exc:
+        app.logger.error("status %s : échec DynamoDB : %s", job_id, exc)
+        return jsonify(error="aws_unavailable", detail="stockage indisponible, réessayez"), 503
+    if item is None:
+        return jsonify(error="job_not_found", detail=f"aucun dépôt {job_id}"), 404
+    return jsonify(to_json(item)), 200
 
 
 @app.get("/metrics")

@@ -101,3 +101,18 @@ def test_upload_returns_503_when_aws_unavailable(client, monkeypatch):
     resp = upload(client)
     assert resp.status_code == 503
     assert resp.get_json()["error"] == "aws_unavailable"
+
+
+def test_healthz_503_when_bucket_missing(client):
+    boto3.client("s3").delete_bucket(Bucket="uploads")
+    resp = client.get("/healthz")
+    assert resp.status_code == 503
+    assert resp.get_json()["status"] == "error"
+
+
+def test_status_converts_nested_numbers(client):
+    boto3.resource("dynamodb").Table("results").put_item(
+        Item={"job_id": "j1", "status": "DONE", "result": {"lines": 3, "words": 12}}
+    )
+    body = client.get("/status/j1").get_json()
+    assert body["result"] == {"lines": 3, "words": 12}
