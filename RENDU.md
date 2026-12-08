@@ -92,7 +92,7 @@
 
 **Q4.** Collez une capture (ou la requête PromQL) du panel Grafana le plus utile pendant `./scripts/load.sh`, et expliquez ce qu'il montre.
 
-> Panel « Jobs traités et échoués par seconde » : `sum(rate(jobs_processed_total[1m]))` et `sum(rate(jobs_failed_total[1m]))`. Pendant `load.sh`, on voit si le worker suit le débit d'uploads (`sum(rate(uploads_total[1m]))`) : un écart croissant = file SQS qui s'accumule ; jobs_failed > 0 = erreurs de traitement. Complété par le p95 `histogram_quantile(0.95, sum by (le) (rate(job_processing_seconds_bucket[5m])))`.
+> Panel « Jobs traites et echoues par seconde » : `sum(rate(jobs_processed_total[1m]))` et `sum(rate(jobs_failed_total[1m]))`. Pendant `load.sh`, on voit si le worker suit le débit d'uploads (`sum(rate(uploads_total[1m]))`) : un écart croissant = file SQS qui s'accumule ; jobs_failed > 0 = erreurs de traitement. Complété par le p95 `histogram_quantile(0.95, sum by (le) (rate(job_processing_seconds_bucket[5m])))`.
 
 ## 5. Questions d'équipe
 
