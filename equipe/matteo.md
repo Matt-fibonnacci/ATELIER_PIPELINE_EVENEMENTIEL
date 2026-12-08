@@ -1,11 +1,11 @@
-# Fiche individuelle — @<login>
+# Fiche individuelle — @Matt-fibonnacci
 
 > Copiez ce fichier en `equipe/<votre-login>.md` (séquence 0) et complétez-le au fil de l'atelier.
 > Cette fiche compte dans votre note individuelle : soyez précis et honnête.
 
 ## Rôle(s)
 
-<!-- API / Worker / Plateforme / CI & Ops -->
+Plateforme
 
 ## Ce que j'ai livré
 

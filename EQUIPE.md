@@ -6,10 +6,10 @@
 
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
-| @LOGIN_API | API | <nom prénom> |
-| @LOGIN_WORKER | Worker | <nom prénom> |
-| @LOGIN_INFRA | Plateforme | <nom prénom> |
-| @ZOMephisto | CI & Ops | SILLON Louison |
+| @Tusvent | API | Lancar Alexandre |
+| @Wer0x | Worker | XIMENES Jérémy |
+| @Matt-fibonnacci | Plateforme | Franceschetti Mattéo |
+|@ZOMephisto | CI & Ops | SILLON Louison |
 
 <!--
 Règles :
