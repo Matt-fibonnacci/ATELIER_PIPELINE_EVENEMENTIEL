@@ -89,3 +89,15 @@ def test_read_secret_prefers_file(tmp_path, monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "from-env")
     assert api.read_secret("aws_access_key_id", "AWS_ACCESS_KEY_ID") == "from-file"
     assert api.read_secret("absent", "AWS_ACCESS_KEY_ID") == "from-env"
+
+
+def test_upload_returns_503_when_aws_unavailable(client, monkeypatch):
+    from botocore.exceptions import EndpointConnectionError
+
+    def down(*_args, **_kwargs):
+        raise EndpointConnectionError(endpoint_url="http://floci:4566")
+
+    monkeypatch.setattr(api, "aws", down)
+    resp = upload(client)
+    assert resp.status_code == 503
+    assert resp.get_json()["error"] == "aws_unavailable"
