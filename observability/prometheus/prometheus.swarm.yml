@@ -8,4 +8,17 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
-  # TODO(ops): mêmes jobs que prometheus.yml, mais avec les noms tasks.api et tasks.worker
+  - job_name: task.api
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["api"]
+        type: A
+        port: 8000
+        refresh_interval: 5s
+
+  - job_name: task.worker
+    dns_sd_configs:
+      - names: ["worker"]
+        type: A
+        port: 9100
+        refresh_interval: 5s

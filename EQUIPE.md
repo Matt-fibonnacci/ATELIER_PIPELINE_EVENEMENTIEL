@@ -9,7 +9,7 @@
 | @Tusvent | API | Lancar Alexandre |
 | @Wer0x | Worker | XIMENES Jérémy |
 | @Matt-fibonnacci | Plateforme | Franceschetti Mattéo |
-| @LOGIN_OPS | CI & Ops | <nom prénom> |
+|@ZOMephisto | CI & Ops | SILLON Louison |
 
 <!--
 Règles :
