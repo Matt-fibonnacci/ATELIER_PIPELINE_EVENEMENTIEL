@@ -1,0 +1,60 @@
+# Règles d'équipe vérifiées sur chaque Pull Request (voir README, « Règles du jeu »)
+name: pr-hygiene
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: "Commits conventionnels : type(scope): message"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          re='^(feat|fix|docs|test|refactor|chore|ci|perf)\((api|worker|infra|ci|ops|docs|team)\)!?: .{3,}'
+          bad=$(git log --no-merges --format='%h %s' "$BASE..$HEAD" | grep -Ev "^[0-9a-f]+ $re" || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Commits non conformes (attendu : type(scope): message) :"
+            echo "$bad"
+            echo "Corrigez avec : git rebase -i (reword) puis git push --force-with-lease"
+            exit 1
+          fi
+          echo "✅ Tous les commits respectent la convention"
+
+      - name: "Description de PR liée à une issue (Closes #N)"
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if ! grep -Eiq '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' <<<"$PR_BODY"; then
+            echo "::error::La description de la PR doit contenir « Closes #<numéro d'issue> »"
+            exit 1
+          fi
+          echo "✅ PR liée à une issue"
+
+      - name: Plus de placeholder @LOGIN_ dans CODEOWNERS et EQUIPE.md
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          left=$(grep -n '@LOGIN_' .github/CODEOWNERS EQUIPE.md || true)
+          [ -z "$left" ] && { echo "✅ Aucun placeholder"; exit 0; }
+          # Séquence 0 : les PR qui remplissent ces fichiers ont le droit d'en laisser
+          if git diff --name-only "$BASE" HEAD | grep -Eqx '\.github/CODEOWNERS|EQUIPE\.md'; then
+            echo "::warning::Placeholders restants (toléré dans une PR qui modifie l'équipe) :"
+            echo "$left"
+          else
+            echo "::error::Placeholders @LOGIN_ restants : terminez la séquence 0"
+            echo "$left"
+            exit 1
+          fi
