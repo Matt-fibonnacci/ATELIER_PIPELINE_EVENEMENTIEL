@@ -21,6 +21,8 @@ QUEUE_NAME = os.environ.get("QUEUE_NAME", "jobs")
 TABLE_NAME = os.environ.get("TABLE_NAME", "results")
 METRICS_PORT = int(os.environ.get("METRICS_PORT", "9100"))
 SECRETS_DIR = os.environ.get("SECRETS_DIR", "/run/secrets")
+# Doit rester égal au maxReceiveCount de la redrive policy créée par infra/init/init-aws.sh (3).
+MAX_RECEIVE_COUNT = int(os.environ.get("MAX_RECEIVE_COUNT", "3"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s worker %(levelname)s %(message)s")
 log = logging.getLogger("worker")
@@ -146,15 +148,74 @@ def process(body, s3, table):
     return job_id
 
 
+def try_job_id(body):
+    """Extrait le job_id d'un corps de message, ou None s'il est illisible (jamais d'exception)."""
+    try:
+        msg = json.loads(body)
+        return msg.get("job_id") if isinstance(msg, dict) else None
+    except ValueError:
+        return None
+
+
+def mark_failed(table, job_id, error):
+    """Passe le job en FAILED avec la raison, pour que l'étudiant voie l'échec (et pas PENDING)."""
+    save_result(table, job_id, status="FAILED", error=error, processed_at=now_iso())
+
+
+def release(sqs, queue_url, receipt):
+    """Remet le message immédiatement à disposition (retry). Après maxReceiveCount => DLQ."""
+    try:
+        sqs.change_message_visibility(QueueUrl=queue_url, ReceiptHandle=receipt, VisibilityTimeout=0)
+    except Exception:  # noqa: BLE001
+        # Pas grave : sans ça, le message redevient visible tout seul à la fin du visibility timeout.
+        log.exception("impossible de remettre le message en visibilité 0")
+
+
 def handle(message, sqs, queue_url, s3, table):
-    """Traite un message et décide de son sort : supprimé, FAILED, ou retenté (→ DLQ)."""
+    """Traite un message et décide de son sort : supprimé, FAILED, ou retenté (→ DLQ).
+
+    Ne lève JAMAIS d'exception : un message toxique ne doit pas faire tomber le worker.
+    """
     receipt = message["ReceiptHandle"]
-    # TODO(worker): appeler process() en mesurant sa durée (PROCESSING_SECONDS) puis :
-    #   - succès          => delete_message + JOBS_PROCESSED ;
-    #   - PermanentError  => item status=FAILED avec "error", delete_message, JOBS_FAILED ;
-    #   - autre exception => change_message_visibility(VisibilityTimeout=0) pour un retry
-    #                        immédiat (la redrive policy l'enverra en DLQ), JOBS_FAILED.
-    #   Le worker ne doit JAMAIS planter à cause d'un message.
+    body = message.get("Body", "")
+    # Présent si le message a été reçu avec AttributeNames=["ApproximateReceiveCount"]
+    receives = int(message.get("Attributes", {}).get("ApproximateReceiveCount", 1))
+
+    with PROCESSING_SECONDS.time():
+        try:
+            process(body, s3, table)
+        except PermanentError as exc:
+            log.warning("job %s FAILED (définitif) : %s", exc.job_id, exc)
+            try:
+                if exc.job_id:
+                    mark_failed(table, exc.job_id, str(exc))
+                sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt)
+            except Exception:  # noqa: BLE001
+                # On n'a pas pu enregistrer l'échec : on ne supprime PAS le message, on le retente.
+                log.exception("échec de l'enregistrement de FAILED, message retenté")
+                release(sqs, queue_url, receipt)
+            JOBS_FAILED.inc()
+            return
+        except Exception as exc:  # noqa: BLE001
+            JOBS_FAILED.inc()
+            log.exception("erreur sur un message (réception %d/%d) : %s", receives, MAX_RECEIVE_COUNT, exc)
+            job_id = try_job_id(body)
+            if job_id and receives >= MAX_RECEIVE_COUNT:
+                # Dernière chance : SQS enverra ce message en DLQ à la prochaine remise.
+                try:
+                    mark_failed(table, job_id, f"abandonné après {receives} tentatives : {exc}")
+                except Exception:  # noqa: BLE001
+                    log.exception("impossible de marquer le job %s en FAILED", job_id)
+            release(sqs, queue_url, receipt)
+            return
+
+    # Succès : DONE est déjà écrit. On supprime EN DERNIER (voir docstring de l'étape).
+    try:
+        sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt)
+    except Exception:  # noqa: BLE001
+        # Le message reviendra et sera retraité : sans danger, le résultat est identique.
+        log.exception("delete_message a échoué (le message sera retraité, résultat identique)")
+    JOBS_PROCESSED.inc()
 
 
 def get_queue_url(sqs):
