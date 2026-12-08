@@ -51,26 +51,157 @@ jobs:
       - run: pip install -r ${{ matrix.component }}/requirements-dev.txt
       - run: pytest -q ${{ matrix.component }}/tests
 
-  # TODO(ops): ajouter les jobs suivants (voir README, séquence 2) :
-  #   build : matrix [api, worker], docker/build-push-action avec cache GHA,
-  #           export de l'image en tarball (outputs: type=docker,dest=...) + upload-artifact ;
-  #   scan  : Trivy sur chaque tarball (aquasecurity/trivy-action, version épinglée),
-  #           rapport SARIF publié dans l'onglet Security, puis scan bloquant
-  #           severity CRITICAL, ignore-unfixed, exit-code 1 ;
-  #   e2e   : docker compose up -d --build --wait, tests/e2e.sh, logs si échec, down -v ;
-  #   push  : uniquement sur main (et tags v*), après e2e : ghcr.io/<owner>/<repo>/api et /worker,
-  #           tags sha-<court> et latest (semver sur tag v*) via docker/metadata-action.
-  #   Doc : https://docs.docker.com/build/ci/github-actions/
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [api, worker]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v3.10.0
+      - name: Build image archive
+        uses: docker/build-push-action@v6.18.0
+        with:
+          context: ./${{ matrix.component }}
+          push: false
+          tags: local/${{ matrix.component }}:ci
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+          outputs: type=docker,dest=/tmp/${{ matrix.component }}.tar
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: image-${{ matrix.component }}
+          path: /tmp/${{ matrix.component }}.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  scan:
+    runs-on: ubuntu-24.04
+    needs: [build]
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [api, worker]
+    steps:
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          name: image-${{ matrix.component }}
+          path: /tmp
+      - name: Scan image and create SARIF report
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          input: /tmp/${{ matrix.component }}.tar
+          scan-type: image
+          format: sarif
+          output: trivy-${{ matrix.component }}.sarif
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Upload SARIF to GitHub Security
+        if: github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@v3.28.17
+        with:
+          sarif_file: trivy-${{ matrix.component }}.sarif
+          category: trivy-${{ matrix.component }}
+      - name: Fail on fixable critical vulnerabilities
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          input: /tmp/${{ matrix.component }}.tar
+          scan-type: image
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  e2e:
+    runs-on: ubuntu-24.04
+    needs: [lint, unit-tests, scan]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Start stack
+        run: docker compose up -d --build --wait
+      - name: Run end-to-end tests
+        run: bash tests/e2e.sh
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop stack
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  push:
+    runs-on: ubuntu-24.04
+    needs: [e2e]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [api, worker]
+    steps:
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          name: image-${{ matrix.component }}
+          path: /tmp
+      - name: Load scanned image
+        run: docker load --input /tmp/${{ matrix.component }}.tar
+      - name: Set lowercase image name
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+          COMPONENT: ${{ matrix.component }}
+        run: echo "name=ghcr.io/$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')/$COMPONENT" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3.0.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Generate image tags
+        id: meta
+        uses: docker/metadata-action@v5.7.0
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+      - name: Tag and push scanned image
+        env:
+          SOURCE_IMAGE: local/${{ matrix.component }}:ci
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            docker tag "$SOURCE_IMAGE" "$tag"
+            docker push "$tag"
+          done <<< "$TAGS"
 
   # Job unique à rendre obligatoire dans la protection de main (séquence 2).
   ci-ok:
     if: always()
-    needs: [lint, unit-tests]
+    needs: [lint, unit-tests, build, scan, e2e, push]
     runs-on: ubuntu-24.04
     steps:
       - name: Tous les jobs requis sont verts
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CORE_RESULTS: >-
+            ${{ needs.lint.result }}
+            ${{ needs.unit-tests.result }}
+            ${{ needs.build.result }}
+            ${{ needs.scan.result }}
+            ${{ needs.e2e.result }}
+          PUSH_RESULT: ${{ needs.push.result }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          echo "Résultats : $RESULTS"
-          for r in $RESULTS; do [ "$r" = "success" ] || exit 1; done
+          echo "Résultats CI : $CORE_RESULTS ; push : $PUSH_RESULT"
+          for r in $CORE_RESULTS; do [ "$r" = "success" ] || exit 1; done
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$PUSH_RESULT" != "success" ]; then
+            exit 1
+          fi
