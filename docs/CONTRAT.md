@@ -126,3 +126,4 @@ Format des erreurs : toujours `{"error": "<code>", "detail": "<message lisible>"
 - En développement local (hors Swarm), repli sur les variables `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY`.
 - Si ni le secret ni la variable n'existent, le service **refuse de démarrer** (log `ERROR` explicite, code de sortie `1`).
 - Avec Floci, n'importe quelle valeur est acceptée (ex. `test`), mais on passe quand même par les secrets pour rester proche de la prod.
+ 
