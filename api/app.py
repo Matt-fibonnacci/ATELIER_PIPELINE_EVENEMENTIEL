@@ -25,10 +25,13 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10 Mo max par fichier
 
 # --- Métriques Prometheus -----------------------------------------------------
-# TODO(api): déclarer les 3 métriques du contrat : un Counter `uploads_total`,
-#   un Counter `http_requests_total` avec les labels `route` et `code`,
-#   un Histogram `upload_bytes` (buckets adaptés à des fichiers de 100 o à 10 Mo).
-#   Doc : https://prometheus.github.io/client_python/instrumenting/
+UPLOADS = Counter("uploads", "Nombre de fichiers déposés avec succès")
+HTTP_REQUESTS = Counter("http_requests", "Requêtes HTTP traitées par l'API", ["route", "code"])
+UPLOAD_BYTES = Histogram(
+    "upload_bytes",
+    "Taille des fichiers déposés (octets)",
+    buckets=(100, 1_000, 10_000, 100_000, 1_000_000, 5_000_000, 10_000_000),
+)
 
 
 def read_secret(name, env_var):
@@ -58,8 +61,12 @@ def to_json(item):
     return {k: int(v) if isinstance(v, Decimal) else v for k, v in item.items()}
 
 
-# TODO(api): compter chaque requête dans HTTP_REQUESTS avec un hook `@app.after_request`
-#   (route = request.url_rule.rule, ou "unknown" ; code = str(response.status_code)).
+@app.after_request
+def count_request(response):
+    """Compte chaque requête par route (pas l'URL brute) et code HTTP."""
+    route = request.url_rule.rule if request.url_rule else "unknown"
+    HTTP_REQUESTS.labels(route=route, code=str(response.status_code)).inc()
+    return response
 
 
 @app.get("/healthz")
