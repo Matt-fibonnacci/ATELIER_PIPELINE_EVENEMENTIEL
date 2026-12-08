@@ -238,9 +238,25 @@ def main():
     queue_url = get_queue_url(sqs)
     log.info("en écoute sur %s, métriques sur :%d", queue_url, METRICS_PORT)
     while running:
-        # TODO(worker): long polling SQS (receive_message, WaitTimeSeconds=10,
-        #   MaxNumberOfMessages=5) puis handle() pour chaque message reçu.
-        time.sleep(1)
+        try:
+            # Long polling : SQS garde la requête ouverte jusqu'à 10 s tant que la queue est vide.
+            resp = sqs.receive_message(
+                QueueUrl=queue_url,
+                MaxNumberOfMessages=5,
+                WaitTimeSeconds=10,
+                AttributeNames=["ApproximateReceiveCount"],  # lu par handle() pour détecter la dernière tentative
+            )
+        except Exception:  # noqa: BLE001
+            # Floci ou le réseau est indisponible : on attend un peu au lieu de boucler à vide.
+            log.exception("receive_message a échoué, nouvel essai dans 2 s")
+            time.sleep(2)
+            continue
+        for message in resp.get("Messages", []):
+            if not running:
+                # SIGTERM reçu pendant le lot : on rend les messages non commencés tout de suite.
+                release(sqs, queue_url, message["ReceiptHandle"])
+                continue
+            handle(message, sqs, queue_url, s3, table)
     log.info("arrêt propre")
 
 
