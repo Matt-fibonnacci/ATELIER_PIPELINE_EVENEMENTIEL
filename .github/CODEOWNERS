@@ -6,7 +6,7 @@
 /api/                    @LOGIN_API
 
 # Rôle 2 — Worker
-/worker/                 @LOGIN_WORKER
+/worker/                 Wer0x
 
 # Rôle 3 — Plateforme
 /infra/                  @LOGIN_INFRA
