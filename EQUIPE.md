@@ -1,15 +1,15 @@
 # 👥 Équipe
 
-**Nom de l'équipe** : <nom de l'équipe>
+**Nom de l'équipe** : Équipe Fibonacci
 
-**Dépôt** : https://github.com/<owner>/<repo>
+**Dépôt** : https://github.com/Matt-fibonnacci/ATELIER_PIPELINE_EVENEMENTIEL
 
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
 | @Tusvent | API | Lancar Alexandre |
 | @Wer0x | Worker | XIMENES Jérémy |
 | @Matt-fibonnacci | Plateforme | Franceschetti Mattéo |
-|@ZOMephisto | CI & Ops | SILLON Louison |
+| @ZOMephisto | CI & Ops | SILLON Louison |
 
 <!--
 Règles :
