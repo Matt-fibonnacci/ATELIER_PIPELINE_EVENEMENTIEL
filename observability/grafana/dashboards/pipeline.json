@@ -1,6 +1,6 @@
 {
   "uid": "pipeline",
-  "title": "Pipeline événementiel",
+  "title": "Pipeline evenementiel",
   "tags": [
     "pipeline"
   ],
@@ -50,7 +50,7 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "Requêtes HTTP par code",
+      "title": "Requetes HTTP par code",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -84,7 +84,7 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Jobs traités et échoués par seconde",
+      "title": "Jobs traites et echoues par seconde",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -157,7 +157,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Disponibilité des services",
+      "title": "Disponibilite des services",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

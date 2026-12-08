@@ -76,23 +76,23 @@
 
 > …
 
-## 4. Rôle CI & Ops — @…
+## 4. Rôle CI & Ops — @ZOMephisto
 
 **Q1.** Pourquoi scanner l'image **avant** de la pousser sur GHCR, et pas après ?
 
-> …
+> Une image vulnérable ne doit jamais être publiée : une fois sur GHCR elle peut être tirée par n'importe qui (ou par Swarm) avant qu'on s'en aperçoive, et la retirer ne rattrape pas les pulls déjà faits. Scanner avant le `push` fait de Trivy une barrière (exit-code 1 sur CRITICAL) : le registre ne contient que des images validées.
 
 **Q2.** Pourquoi la protection de `main` exige-t-elle le job `ci-ok` plutôt que directement `e2e` ? (Indice : que vaut un job *sauté* pour GitHub ?)
 
-> …
+> Un job *sauté* (`skipped`, ex. `push` hors `main`, ou `e2e` quand `build` échoue) est considéré comme « réussi » par la protection de branche si on l'exige directement : un échec en amont pourrait donc laisser passer la PR. `ci-ok` tourne en `if: always()`, lit le `result` de chaque job requis et échoue si l'un est `failure`/`cancelled` (ou `skipped` de façon inattendue) ; c'est un unique check stable à exiger.
 
 **Q3.** Pourquoi Prometheus utilise-t-il `tasks.api` en Swarm et pas `api` ?
 
-> …
+> En Swarm, `api` résout vers la VIP du service : un load-balancer qui répartit les connexions sur les replicas, donc Prometheus ne scraperait qu'un replica à tour de rôle. `tasks.api` renvoie un enregistrement A par tâche (IP de chaque replica) : `dns_sd_configs` crée une cible par replica et chaque instance est mesurée.
 
 **Q4.** Collez une capture (ou la requête PromQL) du panel Grafana le plus utile pendant `./scripts/load.sh`, et expliquez ce qu'il montre.
 
-> …
+> Panel « Jobs traites et echoues par seconde » : `sum(rate(jobs_processed_total[1m]))` et `sum(rate(jobs_failed_total[1m]))`. Pendant `load.sh`, on voit si le worker suit le débit d'uploads (`sum(rate(uploads_total[1m]))`) : un écart croissant = file SQS qui s'accumule ; jobs_failed > 0 = erreurs de traitement. Complété par le p95 `histogram_quantile(0.95, sum by (le) (rate(job_processing_seconds_bucket[5m])))`.
 
 ## 5. Questions d'équipe
 

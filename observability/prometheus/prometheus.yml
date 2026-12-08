@@ -8,10 +8,8 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
-  # TODO(ops): ajouter les jobs `api` (api:8000, chemin /metrics) et `worker` (worker:9100).
-  #   Astuce : dns_sd_configs (type A) découvre aussi les replicas d'un `--scale`.
-  #   Doc : https://prometheus.io/docs/prometheus/latest/configuration/configuration/#dns_sd_config
-
+  # Docs dns_sd_config : https://prometheus.io/docs/prometheus/latest/configuration/configuration/#dns_sd_config
+  # (type A : découvre aussi les replicas d'un `--scale`)
   - job_name: api
     metrics_path: /metrics
     dns_sd_configs:

@@ -82,6 +82,8 @@ services:
       - prometheus-data:/prometheus
     ports:
       - "9090:9090"
+    networks:
+      - back
 
   grafana:
     image: grafana/grafana:13.3.2
@@ -97,6 +99,8 @@ services:
     ports:
       - "3000:3000"
     depends_on: [prometheus]
+    networks:
+      - back
 
 networks:
   front:
