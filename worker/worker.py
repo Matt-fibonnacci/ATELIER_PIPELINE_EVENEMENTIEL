@@ -70,11 +70,17 @@ def aws(service, kind="client"):
 
 def compute_stats(data):
     """Calcule les statistiques du contrat pour le contenu `data` (bytes)."""
-    # TODO(worker): renvoyer {"lines", "words", "bytes", "sha256"} :
-    #   lines = nombre de lignes (str.splitlines), words = nombre de mots (str.split),
-    #   bytes = taille en octets, sha256 = empreinte hexadécimale (hashlib).
-    #   Décoder en UTF-8 avec errors="replace" pour ne jamais planter sur un binaire.
-    return {}
+    # Le décodage ne sert QU'À compter lignes et mots. errors="replace" : un octet invalide
+    # devient « � » au lieu de lever UnicodeDecodeError, donc un binaire ne fait jamais planter.
+    text = data.decode("utf-8", errors="replace")
+    return {
+        "lines": len(text.splitlines()),
+        "words": len(text.split()),
+        # Taille et empreinte portent sur les octets BRUTS (pas sur `text`) : l'empreinte doit
+        # prouver que le fichier archivé est identique à celui déposé, à l'octet près.
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 def process(body, s3, table):
